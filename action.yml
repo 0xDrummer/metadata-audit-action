@@ -1,0 +1,67 @@
+name: "Metadata Privacy & AI Provenance Audit"
+description: "Zero-upload local CI audit for image GPS leaks, camera serials, AI prompt chunks, and structural C2PA markers."
+author: "Vitamin Creative Lab Limited"
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  paths:
+    description: "Comma- or newline-separated workspace-relative directories or image files to scan. Rejects path traversal outside GITHUB_WORKSPACE and skips symlinks, .git, and node_modules."
+    required: false
+    default: "."
+  max-files:
+    description: "Maximum number of image files to scan in a single run (positive integer, 1-100000)."
+    required: false
+    default: "500"
+  max-file-bytes:
+    description: "Maximum size in bytes for each inspected image file before flagging an error (default 31457280 = 30 MiB)."
+    required: false
+    default: "31457280"
+  fail-on-gps:
+    description: "Fail the workflow if any scanned image contains EXIF GPS metadata."
+    required: false
+    default: "true"
+  fail-on-ai-prompt:
+    description: "Fail the workflow if any scanned image contains embedded ComfyUI or AUTOMATIC1111 prompt/workflow/parameters chunks."
+    required: false
+    default: "false"
+  fail-on-camera-serial:
+    description: "Fail the workflow if any scanned image contains EXIF BodySerialNumber or LensSerialNumber tags."
+    required: false
+    default: "false"
+  fail-on-partial:
+    description: "Fail the workflow if any scanned image returns a partial inspection status (e.g., unparsed ancillary segments, truncated fields, or unsupported container)."
+    required: false
+    default: "false"
+  write-summary:
+    description: "Write a Markdown privacy and structural provenance inventory table to GITHUB_STEP_SUMMARY."
+    required: false
+    default: "true"
+  json-output:
+    description: "Optional fresh workspace-relative .json path to write a structured JSON audit report via atomic exclusive creation (flag wx; omits raw EXIF/GPS/prompt values and never overwrites any existing file)."
+    required: false
+    default: ""
+
+outputs:
+  scanned-count:
+    description: "Total number of image files inspected."
+  gps-count:
+    description: "Number of inspected images containing EXIF GPS metadata."
+  ai-prompt-count:
+    description: "Number of inspected images containing embedded ComfyUI/AUTOMATIC1111 prompt, workflow, or generation parameters."
+  camera-serial-count:
+    description: "Number of inspected images containing EXIF BodySerialNumber or LensSerialNumber."
+  c2pa-candidate-count:
+    description: "Number of inspected images containing structural C2PA/JUMBF container markers (non-cryptographic; signatures are not verified)."
+  partial-count:
+    description: "Number of inspected images with partial inspection status."
+  failed:
+    description: "Whether the audit failed due to a configured policy gate or a file parse/size error ('true' or 'false')."
+  report-path:
+    description: "Workspace-relative path of the written JSON report when json-output is set, otherwise empty."
+
+runs:
+  using: "node24"
+  main: "dist/index.js"

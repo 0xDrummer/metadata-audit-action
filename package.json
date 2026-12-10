@@ -1,0 +1,49 @@
+{
+  "name": "metadata-audit-action",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-upload GitHub Action for local CI auditing of image GPS leaks, camera serial numbers, embedded AI prompt/workflow chunks, and structural C2PA/JUMBF provenance markers.",
+  "license": "MIT",
+  "author": "Vitamin Creative Lab Limited <support@remove.dog>",
+  "homepage": "https://remove.dog/tools/metadata-inspector",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/0xDrummer/metadata-audit-action.git"
+  },
+  "bugs": {
+    "url": "https://github.com/0xDrummer/metadata-audit-action/issues"
+  },
+  "keywords": [
+    "github-action",
+    "metadata",
+    "privacy",
+    "exif",
+    "gps",
+    "xmp",
+    "iptc",
+    "c2pa",
+    "jumbf",
+    "comfyui",
+    "automatic1111",
+    "ci-cd",
+    "zero-upload"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "npm run typecheck && npm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}
