@@ -152,9 +152,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # GitHub Actions resets $GITHUB_STEP_SUMMARY per step, so verify the exact dist/index.js
+          # summary output against a dedicated step-summary file on the hosted Node 24 runner
+          # (while Assertions 1 & 2 populate the native GitHub Actions Job Summary UI).
+          SUMMARY_TMP="/tmp/hosted-step-summary.md"
+          OUTPUT_TMP="/tmp/hosted-step-output.txt"
+          rm -f "$SUMMARY_TMP" "$OUTPUT_TMP"
+          touch "$SUMMARY_TMP" "$OUTPUT_TMP"
+          set +e
+          INPUT_PATHS="smoke-fixtures/clean.jpg,smoke-fixtures/with-gps.jpg"           INPUT_FAIL-ON-GPS="true"           INPUT_WRITE-SUMMARY="true"           GITHUB_WORKSPACE="$PWD"           GITHUB_STEP_SUMMARY="$SUMMARY_TMP"           GITHUB_OUTPUT="$OUTPUT_TMP"             node dist/index.js
+          CODE=$?
+          set -e
+          test "$CODE" = "1"
           node -e '
             const fs = require("node:fs");
-            const summary = fs.readFileSync(process.env.GITHUB_STEP_SUMMARY, "utf8");
+            const summary = fs.readFileSync("/tmp/hosted-step-summary.md", "utf8");
             const checks = [
               "| File | Format | Status | Privacy Flags | Structural Provenance | AI Generator Signals |",
               "smoke-fixtures/clean.jpg",
@@ -169,7 +181,7 @@ jobs:
             for (const leaked of ["37.77", "122.41", "46, 29"]) {
               if (summary.includes(leaked)) throw new Error("Raw GPS leaked into Step Summary");
             }
-            console.log("Assertion 3 PASS (GITHUB_STEP_SUMMARY bytes=" + summary.length + ")");
+            console.log("Assertion 3 PASS (Node " + process.version + ", GITHUB_STEP_SUMMARY bytes=" + summary.length + ")");
           '
 
       - name: "Assertion 4: Atomic json-output (flag wx) refuses pre-existing report without modifying bytes"
