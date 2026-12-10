@@ -1,0 +1,194 @@
+name: Hosted Node 24 Smoke Test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test-ubuntu-node24:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Verify 22 audited files and bundle checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE_SHA="$(shasum -a 256 dist/index.js | awk '{print $1}')"
+          test "$BUNDLE_SHA" = "eacceae73ca1df733d05dc7c33645a264379833025b779dd7aa0e976122788ff"
+          CANON_SHA="$(
+            LC_ALL=C find . -maxdepth 4 -path './.git' -prune -o -path './.github' -prune -o -type f -print \
+              | sed 's|^\./||' | LC_ALL=C sort \
+              | while IFS= read -r f; do shasum -a 256 "$f"; done \
+              | shasum -a 256 | awk '{print $1}'
+          )"
+          test "$CANON_SHA" = "04a08f5ec24716505a75c3d434a9503f5e90bd9cfd2dbca62c3e2befdadc3cb4"
+          echo "Verified canonical 22-file SHA-256: $CANON_SHA"
+          echo "Verified dist/index.js SHA-256: $BUNDLE_SHA"
+
+      - name: Generate synthetic clean and GPS JPEG fixtures
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const enc = new TextEncoder();
+            const concat = (...parts) => {
+              const out = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+              let off = 0;
+              for (const p of parts) { out.set(p, off); off += p.length; }
+              return out;
+            };
+            const u16be = (n) => { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, n); return b; };
+            const seg = (m, p) => concat(new Uint8Array([0xff, m]), u16be(p.length + 2), p);
+            const jpeg = (...segs) => concat(new Uint8Array([0xff, 0xd8]), ...segs, new Uint8Array([0xff, 0xd9]));
+
+            // Build little-endian TIFF with Make + GPS sub-IFD (37 46 29, 122 25 9)
+            const out = new Uint8Array(512);
+            const v = new DataView(out.buffer);
+            out.set(enc.encode("II"), 0);
+            v.setUint16(2, 42, true);
+            v.setUint32(4, 8, true);
+
+            const ifd0Count = 2;
+            const gpsOffset = 8 + 2 + ifd0Count * 12 + 4;
+            const gpsSize = 2 + 2 * 12 + 4;
+            let cursor = gpsOffset + gpsSize;
+            const makeBytes = enc.encode("SyntheticCam\0");
+            const makeOffset = cursor; out.set(makeBytes, makeOffset); cursor += makeBytes.length;
+
+            const lat = new Uint8Array(24); const lv = new DataView(lat.buffer);
+            lv.setUint32(0, 37, true); lv.setUint32(4, 1, true);
+            lv.setUint32(8, 46, true); lv.setUint32(12, 1, true);
+            lv.setUint32(16, 29, true); lv.setUint32(20, 1, true);
+            const latOffset = cursor; out.set(lat, latOffset); cursor += 24;
+
+            const lon = new Uint8Array(24); const nv = new DataView(lon.buffer);
+            nv.setUint32(0, 122, true); nv.setUint32(4, 1, true);
+            nv.setUint32(8, 25, true); nv.setUint32(12, 1, true);
+            nv.setUint32(16, 9, true); nv.setUint32(20, 1, true);
+            const lonOffset = cursor; out.set(lon, lonOffset); cursor += 24;
+
+            // IFD0
+            v.setUint16(8, 2, true);
+            v.setUint16(10, 271, true); v.setUint16(12, 2, true); v.setUint32(14, makeBytes.length, true); v.setUint32(18, makeOffset, true);
+            v.setUint16(22, 34853, true); v.setUint16(24, 4, true); v.setUint32(26, 1, true); v.setUint32(30, gpsOffset, true);
+            v.setUint32(34, 0, true);
+
+            // GPS IFD
+            v.setUint16(gpsOffset, 2, true);
+            v.setUint16(gpsOffset + 2, 2, true); v.setUint16(gpsOffset + 4, 5, true); v.setUint32(gpsOffset + 6, 3, true); v.setUint32(gpsOffset + 10, latOffset, true);
+            v.setUint16(gpsOffset + 14, 4, true); v.setUint16(gpsOffset + 16, 5, true); v.setUint32(gpsOffset + 18, 3, true); v.setUint32(gpsOffset + 22, lonOffset, true);
+            v.setUint32(gpsOffset + 26, 0, true);
+
+            const tiff = out.subarray(0, cursor);
+            const exifSeg = seg(0xe1, concat(enc.encode("Exif\0\0"), tiff));
+
+            fs.mkdirSync("smoke-fixtures", { recursive: true });
+            fs.writeFileSync("smoke-fixtures/clean.jpg", jpeg());
+            fs.writeFileSync("smoke-fixtures/with-gps.jpg", jpeg(exifSeg));
+            console.log("Generated smoke-fixtures/clean.jpg and smoke-fixtures/with-gps.jpg");
+          '
+
+      - name: "Assertion 1: Clean control JPEG passes and writes fresh JSON report"
+        id: clean_audit
+        uses: ./
+        with:
+          paths: smoke-fixtures/clean.jpg
+          fail-on-gps: "true"
+          write-summary: "true"
+          json-output: smoke-reports/clean.json
+
+      - name: Verify Assertion 1 outputs and record clean report hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ steps.clean_audit.outputs.failed }}" = "false"
+          test "${{ steps.clean_audit.outputs.gps-count }}" = "0"
+          test "${{ steps.clean_audit.outputs.scanned-count }}" = "1"
+          test "${{ steps.clean_audit.outputs.report-path }}" = "smoke-reports/clean.json"
+          test -f smoke-reports/clean.json
+          CLEAN_SHA="$(shasum -a 256 smoke-reports/clean.json | awk '{print $1}')"
+          echo "CLEAN_SHA=$CLEAN_SHA" >> "$GITHUB_ENV"
+          echo "Assertion 1 PASS (clean.json SHA-256=$CLEAN_SHA)"
+
+      - name: "Assertion 2: GPS-laden JPEG fails under fail-on-gps=true"
+        id: gps_audit
+        continue-on-error: true
+        uses: ./
+        with:
+          paths: smoke-fixtures/with-gps.jpg
+          fail-on-gps: "true"
+          write-summary: "true"
+          json-output: smoke-reports/gps.json
+
+      - name: Verify Assertion 2 outputs and zero raw GPS coordinate leakage
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ steps.gps_audit.outcome }}" = "failure"
+          test "${{ steps.gps_audit.outputs.failed }}" = "true"
+          test "${{ steps.gps_audit.outputs.gps-count }}" = "1"
+          test "${{ steps.gps_audit.outputs.scanned-count }}" = "1"
+          test "${{ steps.gps_audit.outputs.report-path }}" = "smoke-reports/gps.json"
+          node -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync("smoke-reports/gps.json", "utf8");
+            const parsed = JSON.parse(raw);
+            if (parsed.summary.gpsCount !== 1 || parsed.summary.failed !== true) {
+              throw new Error("Unexpected gps.json summary: " + raw);
+            }
+            for (const leaked of ["37.77", "122.41", "46, 29", "25, 9"]) {
+              if (raw.includes(leaked)) throw new Error("Raw GPS coordinate leaked: " + leaked);
+            }
+            console.log("Assertion 2 PASS (gpsCount=1, failed=true, zero raw coordinates leaked)");
+          '
+
+      - name: "Assertion 3: Verify GITHUB_STEP_SUMMARY 6-column table and c2patool disclaimer"
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const summary = fs.readFileSync(process.env.GITHUB_STEP_SUMMARY, "utf8");
+            const checks = [
+              "| File | Format | Status | Privacy Leaks | AI Provenance | Notes |",
+              "smoke-fixtures/clean.jpg",
+              "smoke-fixtures/with-gps.jpg",
+              "c2patool",
+            ];
+            for (const needle of checks) {
+              if (!summary.includes(needle)) {
+                throw new Error("Missing expected Step Summary content: " + needle);
+              }
+            }
+            for (const leaked of ["37.77", "122.41", "46, 29"]) {
+              if (summary.includes(leaked)) throw new Error("Raw GPS leaked into Step Summary");
+            }
+            console.log("Assertion 3 PASS (GITHUB_STEP_SUMMARY bytes=" + summary.length + ")");
+          '
+
+      - name: "Assertion 4: Atomic json-output (flag wx) refuses pre-existing report without modifying bytes"
+        id: overwrite_guard
+        continue-on-error: true
+        uses: ./
+        with:
+          paths: smoke-fixtures/clean.jpg
+          fail-on-gps: "true"
+          write-summary: "false"
+          json-output: smoke-reports/clean.json
+
+      - name: Verify Assertion 4 refusal and 0-byte modification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ steps.overwrite_guard.outcome }}" = "failure"
+          test "${{ steps.overwrite_guard.outputs.failed }}" = "true"
+          test "${{ steps.overwrite_guard.outputs.report-path }}" = ""
+          AFTER_SHA="$(shasum -a 256 smoke-reports/clean.json | awk '{print $1}')"
+          test "$AFTER_SHA" = "$CLEAN_SHA"
+          echo "Assertion 4 PASS (existing report untouched: $AFTER_SHA)"
