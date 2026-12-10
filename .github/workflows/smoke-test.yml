@@ -160,7 +160,14 @@ jobs:
           rm -f "$SUMMARY_TMP" "$OUTPUT_TMP"
           touch "$SUMMARY_TMP" "$OUTPUT_TMP"
           set +e
-          INPUT_PATHS="smoke-fixtures/clean.jpg,smoke-fixtures/with-gps.jpg"           INPUT_FAIL-ON-GPS="true"           INPUT_WRITE-SUMMARY="true"           GITHUB_WORKSPACE="$PWD"           GITHUB_STEP_SUMMARY="$SUMMARY_TMP"           GITHUB_OUTPUT="$OUTPUT_TMP"             node dist/index.js
+          env \
+            "INPUT_PATHS=smoke-fixtures/clean.jpg,smoke-fixtures/with-gps.jpg" \
+            "INPUT_FAIL-ON-GPS=true" \
+            "INPUT_WRITE-SUMMARY=true" \
+            "GITHUB_WORKSPACE=$PWD" \
+            "GITHUB_STEP_SUMMARY=$SUMMARY_TMP" \
+            "GITHUB_OUTPUT=$OUTPUT_TMP" \
+            node dist/index.js
           CODE=$?
           set -e
           test "$CODE" = "1"
