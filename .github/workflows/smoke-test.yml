@@ -139,7 +139,7 @@ jobs:
             const fs = require("node:fs");
             const raw = fs.readFileSync("smoke-reports/gps.json", "utf8");
             const parsed = JSON.parse(raw);
-            if (parsed.summary.gpsCount !== 1 || parsed.summary.failed !== true) {
+            if (parsed.tool !== "metadata-audit-action" || parsed.totals.gpsCount !== 1 || parsed.failed !== true) {
               throw new Error("Unexpected gps.json summary: " + raw);
             }
             for (const leaked of ["37.77", "122.41", "46, 29", "25, 9"]) {
@@ -156,7 +156,7 @@ jobs:
             const fs = require("node:fs");
             const summary = fs.readFileSync(process.env.GITHUB_STEP_SUMMARY, "utf8");
             const checks = [
-              "| File | Format | Status | Privacy Leaks | AI Provenance | Notes |",
+              "| File | Format | Status | Privacy Flags | Structural Provenance | AI Generator Signals |",
               "smoke-fixtures/clean.jpg",
               "smoke-fixtures/with-gps.jpg",
               "c2patool",
